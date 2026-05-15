@@ -3,7 +3,7 @@ from utils.auth import login
 import re
 from utils.inbound_order import get_first_new_inbound_order_details
 from utils.sku import get_customer_barcode_value_from_sku_master
-from utils.sku_scanner import scan_sku_barcode, store_bin_with_capacity
+from utils.sku_scanner import charge_in_sku_barcode, charge_out_sku_barcode, store_bin_with_capacity
 
 def test_receiving_operation(page: Page):
     login(page)
@@ -73,10 +73,11 @@ def test_receiving_operation(page: Page):
     print(f"Called Bin No: {called_bin_no}")
     print("=============================\n")
 
-    # Scan barcode and charge in quantity
+    # Set Charge In and Charge Out quantity for testing
     charge_in_quantity = "10"
+    charge_out_quantity = charge_in_quantity
 
-    scan_sku_barcode(
+    charge_in_sku_barcode(
         page,
         barcode_value=barcode_value,
         quantity=charge_in_quantity
@@ -200,6 +201,80 @@ def test_receiving_operation(page: Page):
         )
 
     print("\n===== END SCANNED ITEM RECORD(S) =====")
+    print("\n====================================")
+
+    charge_out_sku_barcode(
+        page,
+        barcode_value=barcode_value,
+        quantity=charge_out_quantity
+    )
+
+    # Wait until Total Charge In updates after charge out
+    expected_total_after_charge_out = int(charge_in_quantity) - int(charge_out_quantity)
+
+    expect(
+        page.get_by_text(
+            f"Total Charge In:{expected_total_after_charge_out}",
+            exact=True
+        )
+    ).to_be_visible(timeout=30000)
+
+    # Verify Total Charge In is updated correctly
+    total_charge_in_locator_after_charge_out = page.get_by_text(
+        re.compile(r"Total Charge In:\s*\d+")
+    )
+
+    expect(total_charge_in_locator_after_charge_out).to_be_visible(timeout=10000)
+
+    total_charge_in_text_after_charge_out = (
+        total_charge_in_locator_after_charge_out
+        .inner_text()
+    )
+
+    total_charge_in_after_charge_out = int(
+        re.search(
+            r"Total Charge In:\s*(\d+)",
+            total_charge_in_text_after_charge_out
+        ).group(1)
+    )
+
+    assert total_charge_in_after_charge_out == expected_total_after_charge_out, (
+        f"Total Charge In did not update correctly after Charge Out. "
+        f"Expected: {expected_total_after_charge_out}, "
+        f"Actual: {total_charge_in_after_charge_out}"
+    )
+
+    print(
+        f"Total Charge In after Charge Out verified: "
+        f"{total_charge_in_after_charge_out}"
+    )
+
+    # Verify matching scanned item record is removed from Scanned Item(s) listing
+    scanned_item_rows_after_charge_out = (
+        page.get_by_role("row")
+        .filter(has_text=inbound_details["lpn_code"])
+        .filter(has_text=inbound_details["sku_code"])
+        .filter(has_text=called_bin_no)
+    )
+
+    expect(
+        scanned_item_rows_after_charge_out
+    ).not_to_be_visible(timeout=30000)
+
+    print(
+        "\n===== SCANNED ITEM RECORD REMOVED AFTER CHARGE OUT ====="
+    )
+    print(f"LPN Code: {inbound_details['lpn_code']}")
+    print(f"SKU Code: {inbound_details['sku_code']}")
+    print(f"Charge Out Qty: {charge_out_quantity}")
+    print(f"Storage No.: {called_bin_no}")
+    print("======================================================\n")
+
+    charge_in_sku_barcode(
+        page,
+        barcode_value=barcode_value,
+        quantity=charge_in_quantity
+    )
 
     # Store bin after successful charge-in
     selected_capacity = "50"  # Change this value to test different capacity options: "25", "50", "75", "100"
@@ -272,7 +347,6 @@ def test_receiving_operation(page: Page):
         page.get_by_label("breadcrumb").get_by_text("Receiving", exact=True)
     ).to_be_visible(timeout=10000)
     
-    print("Clicked Complete on GRN Summary popup")
     print("Completed Putaway Successfully")
 
     
