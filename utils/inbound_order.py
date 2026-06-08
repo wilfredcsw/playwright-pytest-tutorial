@@ -118,20 +118,21 @@ def get_first_new_inbound_order_details(page: Page):
 
     selected_row.dblclick()
 
-    lpn_cell = (
-        page.get_by_role("gridcell")
-        .filter(has_text="TOTE")
-        .first
-    )
+    expect(
+        page.get_by_text(f"Selected Inbound Order No.: {inbound_document_no}")
+    ).to_be_visible(timeout=10000)
 
-    expect(lpn_cell).to_be_visible(timeout=10000)
+    selected_line_item_section = page.get_by_text(
+        f"Selected Inbound Order No.: {inbound_document_no}"
+    ).locator("xpath=ancestor::div[1]")
 
-    line_item_row = lpn_cell.locator(
-        "xpath=ancestor::*[@role='row'][1]"
+    first_line_item_row = (
+        selected_line_item_section
+        .locator("xpath=following::div[@role='row' and .//*[@role='gridcell']][1]")
     )
 
     lpn_code = (
-        line_item_row
+        first_line_item_row
         .get_by_role("gridcell")
         .nth(0)
         .inner_text()
@@ -139,7 +140,7 @@ def get_first_new_inbound_order_details(page: Page):
     )
 
     sku_code = (
-        line_item_row
+        first_line_item_row
         .get_by_role("gridcell")
         .nth(1)
         .locator("a")
@@ -153,3 +154,4 @@ def get_first_new_inbound_order_details(page: Page):
         "company_name": company_name,
         "sku_code": sku_code,
     }
+
