@@ -1,9 +1,12 @@
+import re
 from playwright.sync_api import Page, expect
 
 def get_customer_barcode_value_from_sku_master(
     page: Page,
     company_name: str,
-    sku_code: str
+    sku_code: str,
+    # Add more barcode types to this list if needed, e.g. "EAN", "UPC"
+    allowed_barcode_types: list[str] = ["Customer", "EAN"]
 ):
     page.goto("http://52.74.129.113/sku/sku-master")
 
@@ -25,32 +28,33 @@ def get_customer_barcode_value_from_sku_master(
     # Open Barcodes tab
     page.get_by_role("tab", name="Barcodes", exact=True).click()
 
-    # Wait until barcode data is loaded
     expect(
-        page.get_by_text("Customer", exact=True)
+        page.get_by_text(f"Selected SKU Code: {sku_code}", exact=True)
     ).to_be_visible(timeout=10000)
 
-    barcode_rows = page.get_by_role("row")
+    page.get_by_role("tab", name="Barcodes", exact=True).click()
 
-    customer_barcode_value = None
-
-    for i in range(barcode_rows.count()):
-        row = barcode_rows.nth(i)
-        cells = row.get_by_role("gridcell")
-
-        if cells.count() < 3:
-            continue
-
-        sku_code_text = cells.nth(0).inner_text().strip()
-        barcode_type = cells.nth(1).inner_text().strip()
-        barcode_value = cells.nth(2).inner_text().strip()
-
-        if sku_code_text == sku_code and "customer" in barcode_type.lower():
-            customer_barcode_value = barcode_value
-            break
-
-    assert customer_barcode_value is not None, (
-        f"No Customer barcode found for SKU: {sku_code}"
+    allowed_type_pattern = re.compile(
+        r"^(" + "|".join(allowed_barcode_types) + r")$",
+        re.IGNORECASE
     )
 
-    return customer_barcode_value
+    barcode_type_cell = page.get_by_text(allowed_type_pattern).first
+    expect(barcode_type_cell).to_be_visible(timeout=10000)
+
+    barcode_row = barcode_type_cell.locator(
+        "xpath=ancestor::*[@role='row'][1]"
+    )
+
+    expect(
+        barcode_row.get_by_text(sku_code, exact=True)
+    ).to_be_visible()
+
+    barcode_type = barcode_row.get_by_role("gridcell").nth(1).inner_text().strip()
+    barcode_value = barcode_row.get_by_role("gridcell").nth(2).inner_text().strip()
+
+    return {
+        "barcode_type": barcode_type,
+        "barcode_value": barcode_value,
+    }
+    
